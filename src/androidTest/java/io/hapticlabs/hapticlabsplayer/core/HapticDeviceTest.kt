@@ -56,4 +56,31 @@ class HapticDeviceTest {
 
         assertEquals(expectedLevel, capabilities.hapticSupportLevel)
     }
+
+    @Test
+    fun capabilities_vendorHaptics_tellOfTheEngineOfTheOs() {
+        val capabilities = device.capabilities
+
+        assertEquals(device.vendorHaptics != null, capabilities.supportsVendorHaptics)
+        assertEquals(device.vendorHaptics?.version, capabilities.vendorHapticsVersion)
+        // Android as Google ships it has no such engine
+        if (Build.MANUFACTURER.equals("Google", ignoreCase = true)) {
+            assertEquals(false, capabilities.supportsVendorHaptics)
+        }
+    }
+
+    @Test
+    fun heVersionOf_whatTheEngineSays_isItsMajorVersion() {
+        assertEquals(2, heVersionOf("2.0"))
+        assertEquals(1, heVersionOf("1.0"))
+        assertEquals(3, heVersionOf("3"))
+    }
+
+    @Test
+    fun heVersionOf_nothingToTellFrom_isTheStandardsVersion() {
+        assertEquals(1, heVersionOf(null))
+        assertEquals(1, heVersionOf(""))
+        assertEquals(1, heVersionOf("unknown"))
+        assertEquals(1, heVersionOf(2))
+    }
 }

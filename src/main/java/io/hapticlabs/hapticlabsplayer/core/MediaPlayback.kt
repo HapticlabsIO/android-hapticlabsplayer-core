@@ -10,7 +10,10 @@ import android.util.Log
  * A playback of a media file, prepared so that it can start right away.
  */
 internal sealed interface MediaPlayback {
-    /** Starts the playback, unless it was stopped. It ends by itself at the end of the file */
+    /**
+     * Starts the playback, unless it was stopped. It ends by itself at the end of the file, unless
+     * it loops
+     */
     fun start()
 
     /** Stops the playback, or keeps it from starting, and releases what it holds */
@@ -25,16 +28,24 @@ internal class SoundPoolPlayback(
     private val soundPool: SoundPool,
     private val soundId: Int,
     /** From 0 for silence to 1 for the sound as it is */
-    private val volume: Float
+    private val volume: Float,
+    /** Whether the sound plays over and over until the playback is stopped */
+    private val loops: Boolean = false
 ) : MediaPlayback {
     private var streamId = 0
 
     override fun start() {
-        streamId = soundPool.play(soundId, volume, volume, 1, 0, 1f)
+        streamId = soundPool.play(soundId, volume, volume, 1, if (loops) LOOP_FOREVER else NO_LOOP, 1f)
     }
 
     override fun stop() {
         soundPool.stop(streamId)
+    }
+
+    private companion object {
+        // What SoundPool.play takes as its loop mode
+        const val NO_LOOP = 0
+        const val LOOP_FOREVER = -1
     }
 }
 
@@ -57,7 +68,8 @@ internal class MediaPlayerPlayback private constructor(
     val isHeard: Boolean
         get() = isReleased || players.zip(startPositions).all { (player, startPosition) ->
             try {
-                !player.isPlaying || player.currentPosition > startPosition
+                // Not only past it, as one that loops may have started anew by then
+                !player.isPlaying || player.currentPosition != startPosition
             } catch (e: IllegalStateException) {
                 // Failed
                 true
@@ -88,6 +100,8 @@ internal class MediaPlayerPlayback private constructor(
          *
          * @param durationScale What to multiply the duration of the file with, keeping its pitch,
          * such as 2 to play it half as fast
+         * @param loops Whether the file plays over and over until the playback is stopped. It then
+         * plays from where it is once it has played for [startPosition]
          * @param onPrepared Called with the playback once the players are ready to start, or with
          * null if one of them fails, after releasing them
          */
@@ -95,6 +109,7 @@ internal class MediaPlayerPlayback private constructor(
             players: List<MediaPlayer>,
             startPosition: Long,
             durationScale: Float,
+            loops: Boolean = false,
             onPrepared: (MediaPlayerPlayback?) -> Unit
         ) {
             val playback = MediaPlayerPlayback(players)
@@ -116,8 +131,10 @@ internal class MediaPlayerPlayback private constructor(
             for (player in players) {
                 // Seeking takes a while too, so it's part of preparing
                 player.setOnPreparedListener {
-                    if (startPosition == 0L) onReady() else seekPrecisely(it, startPosition)
+                    val position = if (loops) positionInLoop(startPosition, it.duration) else startPosition
+                    if (position == 0L) onReady() else seekPrecisely(it, position)
                 }
+                player.isLooping = loops
                 player.setOnSeekCompleteListener { onReady() }
                 player.setOnCompletionListener { playback.stop() }
                 player.setOnErrorListener { _, what, extra ->
@@ -133,6 +150,15 @@ internal class MediaPlayerPlayback private constructor(
                 player.prepareAsync()
             }
         }
+
+        /**
+         * @param fileDuration In milliseconds, or what MediaPlayers report for files whose
+         * duration they don't know
+         * @return Where a file that loops is once it has played for [playedDuration], in
+         * milliseconds since its start
+         */
+        private fun positionInLoop(playedDuration: Long, fileDuration: Int): Long =
+            if (fileDuration > 0) playedDuration % fileDuration else 0
 
         /**
          * Seeks a prepared [player] to [position] in milliseconds. Seeks to the closest frame where

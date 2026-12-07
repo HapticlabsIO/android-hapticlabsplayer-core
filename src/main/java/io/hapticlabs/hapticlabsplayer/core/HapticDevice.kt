@@ -10,15 +10,22 @@ import kotlin.math.min
 import kotlin.math.round
 
 /**
- * The device's vibrator: what it supports, and effects to play on it.
+ * The device's vibrator: what it supports, and effects to play on it. And the haptics engine of
+ * its OS, where it has one.
  */
 class HapticDevice(context: Context) {
     private val vibrator = getVibrator(context)
 
     /**
+     * The haptics engine of the OS, on the Android builds that ship one that plays on this device,
+     * see [VendorHaptics]. Null on the others.
+     */
+    val vendorHaptics: VendorHaptics? = VendorHaptics.loadIfAvailable()
+
+    /**
      * Describes the haptic capabilities of the device.
      */
-    val capabilities: HapticCapabilities = hapticCapabilitiesOf(vibrator)
+    val capabilities: HapticCapabilities = hapticCapabilitiesOf(vibrator, vendorHaptics)
 
     /**
      * Load primitives as vibration effects, falling back to amplitude waveforms where the device

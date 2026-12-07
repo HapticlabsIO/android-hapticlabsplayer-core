@@ -27,13 +27,14 @@ class MediaPlayerPlaybackTest {
         file: File,
         startPosition: Long,
         durationScale: Float = 1f,
+        loops: Boolean = false,
         player: MediaPlayer = MediaPlayer()
     ): MediaPlayerPlayback? {
         val latch = CountDownLatch(1)
         var prepared: MediaPlayerPlayback? = null
         instrumentation.runOnMainSync {
             player.setDataSource(file.absolutePath)
-            MediaPlayerPlayback.prepare(listOf(player), startPosition, durationScale) {
+            MediaPlayerPlayback.prepare(listOf(player), startPosition, durationScale, loops) {
                 prepared = it
                 latch.countDown()
             }
@@ -78,10 +79,14 @@ class MediaPlayerPlaybackTest {
 
     @Test
     fun start_withADurationScale_playsAtTheSpeedItScales() {
+        // Long enough to still play after settling and measuring at twice the speed
+        val longFile = silentWav(instrumentation.targetContext, "mediaPlayerPlaybackTestLong.wav", 4000)
         val player = MediaPlayer()
-        val playback = requireNotNull(prepare(audioFile, 0, durationScale = 0.5f, player = player))
+        val playback = requireNotNull(prepare(longFile, 0, durationScale = 0.5f, player = player))
         instrumentation.runOnMainSync { playback.start() }
         assertTrue(becomesTrueWithin(1000) { playback.isHeard })
+        // Its position jumps back once, some 200 ms after it starts moving
+        Thread.sleep(400)
 
         var heardPosition = 0
         instrumentation.runOnMainSync { heardPosition = player.currentPosition }
@@ -92,6 +97,64 @@ class MediaPlayerPlaybackTest {
         playback.stop()
         // Twice as fast
         assertEquals(1000.0, (laterPosition - heardPosition).toDouble(), 150.0)
+    }
+
+    @Test
+    fun prepare_loopingFromBeyondTheEnd_startsWhereTheLoopIsByThen() {
+        val player = MediaPlayer()
+        val playback = requireNotNull(prepare(audioFile, 4500, loops = true, player = player))
+
+        var position = 0
+        instrumentation.runOnMainSync { position = player.currentPosition }
+
+        playback.stop()
+        // Two rounds of 2000 ms played before
+        assertEquals(500.0, position.toDouble(), 50.0)
+    }
+
+    @Test
+    fun start_looping_playsOnBeyondTheEnd() {
+        val shortFile = silentWav(instrumentation.targetContext, "mediaPlayerPlaybackTestLoop.wav", 300)
+        val player = MediaPlayer()
+        val playback = requireNotNull(prepare(shortFile, 0, loops = true, player = player))
+
+        instrumentation.runOnMainSync { playback.start() }
+        Thread.sleep(1000)
+        var isPlaying = false
+        instrumentation.runOnMainSync { isPlaying = player.isPlaying }
+
+        playback.stop()
+        assertTrue(isPlaying)
+    }
+
+    @Test
+    fun isHeard_loopingOnFromRightBeforeTheEnd_isTrue() {
+        // Long enough for MediaPlayers to report where it is, which they barely do for 300 ms files
+        val file = silentWav(instrumentation.targetContext, "mediaPlayerPlaybackTestLoopEnd.wav", 1000)
+        val playback = requireNotNull(prepare(file, 995, loops = true))
+
+        instrumentation.runOnMainSync { playback.start() }
+        // Heard and started anew by then. Its position stays where it started until then, and
+        // after that is before it
+        Thread.sleep(700)
+        var isHeard = false
+        instrumentation.runOnMainSync { isHeard = playback.isHeard }
+
+        playback.stop()
+        assertTrue(isHeard)
+    }
+
+    @Test
+    fun start_notLooping_endsAtTheEnd() {
+        val shortFile = silentWav(instrumentation.targetContext, "mediaPlayerPlaybackTestEnd.wav", 300)
+        val playback = requireNotNull(prepare(shortFile, 0))
+
+        instrumentation.runOnMainSync { playback.start() }
+        Thread.sleep(1000)
+
+        // Released at the end, which counts as heard
+        assertTrue(playback.isHeard)
+        playback.stop()
     }
 
     @Test
