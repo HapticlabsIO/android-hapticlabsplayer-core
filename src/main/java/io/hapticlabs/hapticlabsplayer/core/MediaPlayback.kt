@@ -68,7 +68,8 @@ internal class MediaPlayerPlayback private constructor(
     val isHeard: Boolean
         get() = isReleased || players.zip(startPositions).all { (player, startPosition) ->
             try {
-                !player.isPlaying || player.currentPosition > startPosition
+                // Not only past it, as one that loops may have started anew by then
+                !player.isPlaying || player.currentPosition != startPosition
             } catch (e: IllegalStateException) {
                 // Failed
                 true

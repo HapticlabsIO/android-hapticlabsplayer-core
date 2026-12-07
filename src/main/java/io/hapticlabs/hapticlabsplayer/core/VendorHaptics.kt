@@ -13,12 +13,28 @@ import java.lang.reflect.InvocationTargetException
  * on as it is, and what it throws is thrown wrapped in an [InvocationTargetException]. It isn't
  * documented, so [attempt] what relies on it.
  */
-class VendorHaptics private constructor(
+class VendorHaptics internal constructor(
     /** `android.os.DynamicEffect` */
     val dynamicEffect: Class<*>,
     /** `android.os.HapticPlayer` */
     val hapticPlayer: Class<*>
 ) {
+    /** An effect of the engine, which a [Player] plays */
+    class Effect internal constructor(
+        /** The `android.os.DynamicEffect`, to call what [VendorHaptics] doesn't */
+        val instance: Any
+    ) {
+        override fun toString(): String = instance.toString()
+    }
+
+    /** A player of an [Effect] */
+    class Player internal constructor(
+        /** The `android.os.HapticPlayer`, to call what [VendorHaptics] doesn't */
+        val instance: Any
+    ) {
+        override fun toString(): String = instance.toString()
+    }
+
     private val createMethod = dynamicEffect.getMethod("create", String::class.java)
     private val playerConstructor = hapticPlayer.getConstructor(dynamicEffect)
     private val startMethod = hapticPlayer.getMethod("start")
@@ -33,29 +49,29 @@ class VendorHaptics private constructor(
     /** @return Whether the engine says it plays on this device */
     fun isAvailable(): Boolean = hapticPlayer.getMethod("isAvailable").invoke(null) == true
 
-    /** @return A `DynamicEffect` of [heJson], or null if the engine returns none */
-    fun createEffect(heJson: String): Any? = createMethod.invoke(null, heJson)
+    /** @return The effect of [heJson], or null if the engine returns none */
+    fun createEffect(heJson: String): Effect? = createMethod.invoke(null, heJson)?.let(::Effect)
 
-    /** @return A `HapticPlayer` of [effect], a `DynamicEffect` */
-    fun newPlayer(effect: Any): Any = playerConstructor.newInstance(effect)
+    /** @return A player of [effect] */
+    fun newPlayer(effect: Effect): Player = Player(playerConstructor.newInstance(effect.instance))
 
     /**
      * Plays the effect of [player] instead of the one playing. With [arguments], calls the `start`
      * that takes as many ints: the loops, their interval and the amplitude up to 255, and the
      * frequency up to 100.
      */
-    fun start(player: Any, vararg arguments: Int) {
+    fun start(player: Player, vararg arguments: Int) {
         if (arguments.isEmpty()) {
-            startMethod.invoke(player)
+            startMethod.invoke(player.instance)
         } else {
             val parameterTypes = Array(arguments.size) { Int::class.javaPrimitiveType }
-            hapticPlayer.getMethod("start", *parameterTypes).invoke(player, *arguments.toTypedArray())
+            hapticPlayer.getMethod("start", *parameterTypes).invoke(player.instance, *arguments.toTypedArray())
         }
     }
 
     /** Stops what the app plays on the engine, whichever player started it */
-    fun stop(player: Any) {
-        stopMethod.invoke(player)
+    fun stop(player: Player) {
+        stopMethod.invoke(player.instance)
     }
 
     /**
