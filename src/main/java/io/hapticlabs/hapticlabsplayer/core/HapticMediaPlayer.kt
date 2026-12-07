@@ -31,9 +31,11 @@ data class LoadedAudio(
 )
 
 /** An OGG file with haptic channels, in the filesystem at [uncompressedPath], ready to play. */
-data class UncompressedOGGFile(
+data class UncompressedOGGFile @JvmOverloads constructor(
     val uncompressedPath: String,
-    override val startOffset: Long
+    override val startOffset: Long,
+    /** Whether the OGG plays over and over, back to back, until the playback is stopped */
+    val loops: Boolean = false
 ) : HasOffset
 
 /** What [HapticMediaPlayer.play] can multiply the duration of audio with */
@@ -46,11 +48,14 @@ private data class MediaFile(
     val hasHapticChannels: Boolean,
     override val startOffset: Long,
     /** What the duration of the file is multiplied with, keeping its pitch */
-    val durationScale: Float
+    val durationScale: Float,
+    /** Whether the file plays over and over, back to back, until the playback is stopped */
+    val loops: Boolean = false
 ) : HasOffset {
     /**
-     * @return Where in the file a playback from [startPosition] starts it, in milliseconds since
-     * the start of the file
+     * @return How long a playback from [startPosition] has played the file for by then, in
+     * milliseconds of the file: where in the file it starts, unless the file [loops] and has played
+     * to its end before
      */
     fun positionAt(startPosition: Long): Long = (maxOf(0, startPosition - startOffset) / durationScale).roundToLong()
 }
@@ -72,6 +77,8 @@ private data class PooledSound(
  *
  * Several playbacks play together. SoundPool plays up to 8 sounds at a time, after which a new one
  * stops the oldest.
+ *
+ * OGGs that loop play until their playback is stopped, so stop it.
  *
  * @param context A `Context` of the app, for system services
  */
@@ -209,7 +216,8 @@ class HapticMediaPlayer(private val context: Context) {
      * Media that can't be read is left out.
      *
      * @param audio Audio to play from the start of the playback
-     * @param oggs OGGs to play, each at its offset since the start of the playback
+     * @param oggs OGGs to play, each at its offset since the start of the playback. Those that
+     * loop play on from there, starting anew at each of their ends
      * @param startPosition Where to start playing, in milliseconds since the start of the playback
      * @param audioVolume The volume of the audio, and of the audio channels of the OGGs, from 0 for
      * silence to 1 for the audio as it is. The haptic channels of the OGGs play as they are
@@ -220,7 +228,7 @@ class HapticMediaPlayer(private val context: Context) {
      * playback played, or would have, had it started there. Start what plays along with the
      * playback here, to keep it in sync
      * @return A callback that when called stops the playback, or keeps it from starting. Otherwise,
-     * each file stops at its end
+     * each file stops at its end, unless it loops
      * @throws IllegalArgumentException if [audioDurationScale] isn't in [AUDIO_DURATION_SCALES]
      */
     @JvmOverloads
@@ -238,7 +246,7 @@ class HapticMediaPlayer(private val context: Context) {
         var isStopped = false
         val playbacks = Vector<MediaPlayback>()
         val mediaFiles = listOfNotNull(audio?.let { MediaFile(it.path, false, 0, audioDurationScale) }) +
-                oggs.map { MediaFile(it.uncompressedPath, true, it.startOffset, 1f) }
+                oggs.map { MediaFile(it.uncompressedPath, true, it.startOffset, 1f, it.loops) }
 
         // On the main thread, so that MediaPlayers call their listeners there
         handler.post {
@@ -316,8 +324,9 @@ class HapticMediaPlayer(private val context: Context) {
     }
 
     /**
-     * Prepares a playback of [file] from [position], in milliseconds since its start. Plays sounds
-     * that SoundPool loaded from it with SoundPool, and others with MediaPlayers.
+     * Prepares a playback of [file] from where it is once it has played for [position], in
+     * milliseconds of the file. Plays sounds that SoundPool loaded from it with SoundPool, and
+     * others with MediaPlayers.
      *
      * @param volume The volume of the audio, from 0 for silence to 1 for the audio as it is. The
      * haptic channels play as they are
@@ -335,7 +344,7 @@ class HapticMediaPlayer(private val context: Context) {
         if (pooledSound != null && position == 0L && file.durationScale == 1f &&
             (isBuiltInSpeakerSelected || !file.hasHapticChannels)
         ) {
-            onPrepared(SoundPoolPlayback(soundPool, pooledSound.soundId, volume))
+            onPrepared(SoundPoolPlayback(soundPool, pooledSound.soundId, volume, file.loops))
             return
         }
 
@@ -346,7 +355,7 @@ class HapticMediaPlayer(private val context: Context) {
             onPrepared(null)
             return
         }
-        MediaPlayerPlayback.prepare(players, position, file.durationScale, onPrepared)
+        MediaPlayerPlayback.prepare(players, position, file.durationScale, file.loops, onPrepared)
     }
 
     /**

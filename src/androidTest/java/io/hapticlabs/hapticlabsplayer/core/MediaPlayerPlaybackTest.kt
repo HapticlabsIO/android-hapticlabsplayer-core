@@ -27,13 +27,14 @@ class MediaPlayerPlaybackTest {
         file: File,
         startPosition: Long,
         durationScale: Float = 1f,
+        loops: Boolean = false,
         player: MediaPlayer = MediaPlayer()
     ): MediaPlayerPlayback? {
         val latch = CountDownLatch(1)
         var prepared: MediaPlayerPlayback? = null
         instrumentation.runOnMainSync {
             player.setDataSource(file.absolutePath)
-            MediaPlayerPlayback.prepare(listOf(player), startPosition, durationScale) {
+            MediaPlayerPlayback.prepare(listOf(player), startPosition, durationScale, loops) {
                 prepared = it
                 latch.countDown()
             }
@@ -92,6 +93,47 @@ class MediaPlayerPlaybackTest {
         playback.stop()
         // Twice as fast
         assertEquals(1000.0, (laterPosition - heardPosition).toDouble(), 150.0)
+    }
+
+    @Test
+    fun prepare_loopingFromBeyondTheEnd_startsWhereTheLoopIsByThen() {
+        val player = MediaPlayer()
+        val playback = requireNotNull(prepare(audioFile, 4500, loops = true, player = player))
+
+        var position = 0
+        instrumentation.runOnMainSync { position = player.currentPosition }
+
+        playback.stop()
+        // Two rounds of 2000 ms played before
+        assertEquals(500.0, position.toDouble(), 50.0)
+    }
+
+    @Test
+    fun start_looping_playsOnBeyondTheEnd() {
+        val shortFile = silentWav(instrumentation.targetContext, "mediaPlayerPlaybackTestLoop.wav", 300)
+        val player = MediaPlayer()
+        val playback = requireNotNull(prepare(shortFile, 0, loops = true, player = player))
+
+        instrumentation.runOnMainSync { playback.start() }
+        Thread.sleep(1000)
+        var isPlaying = false
+        instrumentation.runOnMainSync { isPlaying = player.isPlaying }
+
+        playback.stop()
+        assertTrue(isPlaying)
+    }
+
+    @Test
+    fun start_notLooping_endsAtTheEnd() {
+        val shortFile = silentWav(instrumentation.targetContext, "mediaPlayerPlaybackTestEnd.wav", 300)
+        val playback = requireNotNull(prepare(shortFile, 0))
+
+        instrumentation.runOnMainSync { playback.start() }
+        Thread.sleep(1000)
+
+        // Released at the end, which counts as heard
+        assertTrue(playback.isHeard)
+        playback.stop()
     }
 
     @Test

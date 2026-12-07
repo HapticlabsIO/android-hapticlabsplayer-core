@@ -51,7 +51,19 @@ data class HapticCapabilities(
      * 3: OGG haptic support
      * 4: PWLE haptic support
      */
-    val hapticSupportLevel: Int
+    val hapticSupportLevel: Int,
+    /**
+     * Whether the OS has the haptics engine of IEEE 2861.3, which some Android builds ship, and
+     * it says it plays on this device. It plays amplitude and frequency curves, also on vibrators
+     * without envelope effects, see [VendorHaptics]. It doesn't change [hapticSupportLevel], which
+     * tells of the vibrator
+     */
+    val supportsVendorHaptics: Boolean = false,
+    /**
+     * The version of "HE", the format of that engine, which it says it plays: 1 for the
+     * standard's, 2 for the one with lists of patterns. Null without the engine
+     */
+    val vendorHapticsVersion: Int? = null
 )
 
 private val LEVEL_2_SAMSUNG_DEVICES = setOf(
@@ -104,9 +116,10 @@ internal fun supportsAudioCoupledHaptics(): Boolean {
 }
 
 /**
+ * @param vendorHaptics The haptics engine of the OS, if it has one that plays on this device
  * @return The capabilities of the device, whose vibrator is [vibrator]
  */
-internal fun hapticCapabilitiesOf(vibrator: Vibrator): HapticCapabilities {
+internal fun hapticCapabilitiesOf(vibrator: Vibrator, vendorHaptics: VendorHaptics?): HapticCapabilities {
     val supportsOnOff = vibrator.hasVibrator()
     val supportsAmplitudeControl =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vibrator.hasAmplitudeControl()
@@ -138,6 +151,8 @@ internal fun hapticCapabilitiesOf(vibrator: Vibrator): HapticCapabilities {
         } else {
             // Vibrator service not available
             0
-        }
+        },
+        vendorHaptics != null,
+        vendorHaptics?.version
     )
 }

@@ -1,6 +1,6 @@
 # android-hapticlabsplayer-core
 
-Android library `io.hapticlabs:hapticlabsplayer-core` (package `io.hapticlabs.hapticlabsplayer.core`): what [androidplayer](https://github.com/HapticlabsIO/androidplayer) (`hapticlabsplayer`) and [android-habplayer](https://github.com/HapticlabsIO/android-habplayer) share. `HapticDevice` has the capabilities, primitives and built-in effects, `HapticMediaPlayer` plays audio and OGGs. File formats stay out of it. Usage is in [README.md](README.md). It's the `hapticlabsplayer-core` submodule of HapticlabsAndroidPackage, next to androidplayer.
+Android library `io.hapticlabs:hapticlabsplayer-core` (package `io.hapticlabs.hapticlabsplayer.core`): what [androidplayer](https://github.com/HapticlabsIO/androidplayer) (`hapticlabsplayer`) and [android-habplayer](https://github.com/HapticlabsIO/android-habplayer) share. `HapticDevice` has the capabilities, primitives and built-in effects, and `VendorHaptics`, the haptics engine some OEMs ship in the OS. `HapticMediaPlayer` plays audio and OGGs. File formats stay out of it. Usage is in [README.md](README.md). It's the `hapticlabsplayer-core` submodule of HapticlabsAndroidPackage, next to androidplayer.
 
 ## Commands
 
@@ -14,7 +14,10 @@ Android library `io.hapticlabs:hapticlabsplayer-core` (package `io.hapticlabs.ha
 - Audio and OGGs play through `MediaPlayback.kt`: with SoundPool if preloaded (up to 1 MB decoded), played from their start and not stretched, otherwise with MediaPlayers, which take about 0.1 s to be heard. `play` prepares them all first, starts the MediaPlayers due right away, and starts everything else, calling `startCallback`, once those are heard. A MediaPlayer's position stays put until its audio comes out, which is how `MediaPlayerPlayback.isHeard` tells.
 - `audioDurationScale` stretches the audio, keeping its pitch, through `PlaybackParams`, which are set before preparing, as setting them on a prepared MediaPlayer starts it.
 - Each MediaPlayer playback has players of its own, and SoundPool plays several streams, so playbacks play together.
+- An OGG with `loops` repeats through the players themselves, `MediaPlayer.isLooping` and SoundPool's loop mode, so it stays back to back. Starting part-way through seeks to where the loop is by then, by the duration the MediaPlayer reports.
 - OGGs carry haptic channels next to their audio. Where audio plays elsewhere than on the built-in speaker, the haptics' MediaPlayer plays there muted with `setVolume(0f, 0f)`, relying on track volume to leave haptic channels as they are, and another MediaPlayer plays the audio. `audioVolume` relies on the same.
+
+- `VendorHaptics` reaches `android.os.HapticPlayer` and `android.os.DynamicEffect` by reflection: OEM classes for IEEE 2861.3 that aren't in the SDK or documented, and fail silently. `hapticSupportLevel` stays the vibrator's, as hapticlabsplayer and habplayer play by it. android-haptics-engine plays through the engine, and has a probe that tells what it plays on a device.
 
 ## About Hapticlabs
 
